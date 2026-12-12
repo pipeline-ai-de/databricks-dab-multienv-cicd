@@ -1,0 +1,52 @@
+resources:
+  jobs:
+    retail_medallion_job:
+      name: retail_medallion_job
+      description: Generate → bronze → silver → gold, then data quality checks.
+      max_concurrent_runs: 1
+
+      # Daily at 05:43 UK time. Paused everywhere except prod (see variables.schedule_pause).
+      schedule:
+        quartz_cron_expression: "0 43 5 * * ?"
+        timezone_id: Europe/London
+        pause_status: ${var.schedule_pause}
+
+      email_notifications:
+        on_failure:
+          - ${var.notify_email}
+
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+        - name: schema
+          # Reference the deployed schema, not the variable: in dev mode the bundle prefixes
+          # schema names per developer (dev_<user>_retail_dev), and this picks that up.
+          default: ${resources.schemas.retail_schema.name}
+        - name: env
+          default: ${var.env}
+        - name: row_count
+          default: ${var.row_count}
+
+      # No cluster settings → serverless compute (the only option on Free Edition)
+      tasks:
+        - task_key: bronze
+          notebook_task:
+            notebook_path: ../notebooks/01_bronze.py
+
+        - task_key: silver
+          depends_on:
+            - task_key: bronze
+          notebook_task:
+            notebook_path: ../notebooks/02_silver.py
+
+        - task_key: gold
+          depends_on:
+            - task_key: silver
+          notebook_task:
+            notebook_path: ../notebooks/03_gold.py
+
+        - task_key: data_quality
+          depends_on:
+            - task_key: gold
+          notebook_task:
+            notebook_path: ../notebooks/04_data_quality.py

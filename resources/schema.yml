@@ -1,0 +1,9 @@
+# One Unity Catalog schema per environment, created and owned by the bundle.
+# Deleting the bundle target does NOT drop data by default — see docs/runbook.md.
+
+resources:
+  schemas:
+    retail_schema:
+      catalog_name: ${var.catalog}
+      name: ${var.schema}
+      comment: Retail medallion tables for the ${var.env} environment, managed by Asset Bundles
