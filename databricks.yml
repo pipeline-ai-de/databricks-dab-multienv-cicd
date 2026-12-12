@@ -1,0 +1,119 @@
+# Databricks Asset Bundle — one codebase, six environments.
+#
+#   dev → test → sit → uat → preprod → prod
+#
+# Free Edition has a single workspace, so the six environments share it and are kept apart by:
+#   - Unity Catalog schema   workspace.retail_<env>
+#   - workspace folder       /Workspace/Shared/.bundle/<bundle>/<env>
+#   - job name prefix        [UAT] retail_medallion_job
+#
+# Moving to real separate workspaces later only means changing `workspace.host` per target.
+
+bundle:
+  name: retail-medallion
+
+include:
+  - resources/*.yml
+
+variables:
+  catalog:
+    description: Unity Catalog catalog. Free Edition comes with `workspace`.
+    default: workspace
+  schema:
+    description: Schema for this environment's tables
+    default: retail_dev
+  env:
+    description: Environment name passed to every task
+    default: dev
+  row_count:
+    description: How many sample orders to generate per run
+    default: "1000"
+  schedule_pause:
+    description: PAUSED or UNPAUSED for the daily schedule
+    default: PAUSED
+  notify_email:
+    description: Who hears about failed runs. Set via the NOTIFY_EMAIL GitHub secret (or BUNDLE_VAR_notify_email locally).
+    default: alerts@example.com
+
+# Host comes from the DATABRICKS_HOST environment variable (GitHub secret / local profile),
+# so the same file works locally and in CI without hard-coding a workspace URL.
+workspace:
+  root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
+
+# Who can see and manage what the bundle deploys. Required by production mode when no
+# service principal is used. In an enterprise setup, swap the user for groups / a service principal.
+permissions:
+  - level: CAN_MANAGE
+    user_name: ${workspace.current_user.userName}
+
+targets:
+
+  # ── 1. DEV ── every developer's sandbox. Names prefixed per user, schedules paused.
+  dev:
+    mode: development
+    default: true
+    workspace:
+      root_path: ~/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      schema: retail_dev
+      env: dev
+      row_count: "200"
+
+  # ── 2. TEST ── automated integration tests on every merge to main
+  test:
+    presets:
+      name_prefix: "[TEST] "
+      trigger_pause_status: PAUSED
+      tags:
+        environment: test
+    variables:
+      schema: retail_test
+      env: test
+      row_count: "500"
+
+  # ── 3. SIT ── system integration testing with upstream/downstream systems
+  sit:
+    presets:
+      name_prefix: "[SIT] "
+      trigger_pause_status: PAUSED
+      tags:
+        environment: sit
+    variables:
+      schema: retail_sit
+      env: sit
+
+  # ── 4. UAT ── business sign-off. Gated by a required reviewer in GitHub.
+  uat:
+    presets:
+      name_prefix: "[UAT] "
+      trigger_pause_status: PAUSED
+      tags:
+        environment: uat
+    variables:
+      schema: retail_uat
+      env: uat
+
+  # ── 5. PREPROD ── production-like, final dress rehearsal
+  preprod:
+    mode: production
+    presets:
+      name_prefix: "[PREPROD] "
+      tags:
+        environment: preprod
+    variables:
+      schema: retail_preprod
+      env: preprod
+      row_count: "5000"
+
+  # ── 6. PROD ── the real thing. Schedule live, gated by a required reviewer.
+  prod:
+    mode: production
+    presets:
+      name_prefix: "[PROD] "
+      tags:
+        environment: prod
+    variables:
+      schema: retail_prod
+      env: prod
+      row_count: "5000"
+      schedule_pause: UNPAUSED
