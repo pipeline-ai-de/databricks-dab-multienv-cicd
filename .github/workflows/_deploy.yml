@@ -1,0 +1,62 @@
+# Reusable deploy step, called once per environment by cd.yml and manual-deploy.yml.
+# The GitHub Environment named after the target holds its secrets and approval rules.
+
+name: deploy-target
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: Bundle target (dev, test, sit, uat, preprod, prod)
+        required: true
+        type: string
+      run_job:
+        description: Run the job after deploying, as a smoke test
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  deploy:
+    name: ${{ inputs.target }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target }}          # approvals + secrets live on the GitHub Environment
+    concurrency:
+      group: deploy-${{ inputs.target }}       # never two deploys to the same env at once
+      cancel-in-progress: false
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+      DATABRICKS_BUNDLE_ENV: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: databricks/setup-cli@main
+
+      - name: Alert email from secret (keeps it out of the public repo)
+        env:
+          NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
+        run: |
+          if [ -n "$NOTIFY_EMAIL" ]; then
+            echo "BUNDLE_VAR_notify_email=$NOTIFY_EMAIL" >> "$GITHUB_ENV"
+          fi
+
+      - name: Validate
+        run: databricks bundle validate -t "${{ inputs.target }}"
+
+      - name: Deploy
+        run: databricks bundle deploy -t "${{ inputs.target }}" --auto-approve
+
+      - name: Smoke test (run the job end to end)
+        if: ${{ inputs.run_job }}
+        run: databricks bundle run retail_medallion_job -t "${{ inputs.target }}"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### ${{ inputs.target }} — ${{ job.status }}"
+            echo ""
+            echo "- Commit: \`${GITHUB_SHA::7}\`"
+            echo "- Smoke test: ${{ inputs.run_job }}"
+          } >> "$GITHUB_STEP_SUMMARY"

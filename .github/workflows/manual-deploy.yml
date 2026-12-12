@@ -1,0 +1,25 @@
+# Deploy any single environment on demand: Actions → manual-deploy → Run workflow.
+# Handy for hotfixes, re-deploys, or tearing an environment down.
+
+name: manual-deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Environment
+        required: true
+        type: choice
+        options: [dev, test, sit, uat, preprod, prod]
+      run_job:
+        description: Run the job after deploying
+        type: boolean
+        default: false
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/_deploy.yml
+    with:
+      target: ${{ inputs.target }}
+      run_job: ${{ inputs.run_job }}
+    secrets: inherit

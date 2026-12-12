@@ -1,0 +1,70 @@
+# Continuous delivery: every merge to main is promoted through all six environments.
+#
+#   tests → dev → test → sit → [approve] uat → preprod → [approve] prod
+#
+# Approval gates come from "Required reviewers" on the uat and prod GitHub Environments
+# (Settings → Environments). The workflow pauses there until you click Approve.
+# Smoke tests run where they add value; uat and prod only deploy.
+
+name: cd
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q tests
+
+  dev:
+    needs: unit-tests
+    uses: ./.github/workflows/_deploy.yml
+    with: { target: dev, run_job: true }
+    secrets: inherit
+
+  test:
+    needs: dev
+    uses: ./.github/workflows/_deploy.yml
+    with: { target: test, run_job: true }
+    secrets: inherit
+
+  sit:
+    needs: test
+    uses: ./.github/workflows/_deploy.yml
+    with: { target: sit, run_job: false }
+    secrets: inherit
+
+  uat:
+    needs: sit
+    uses: ./.github/workflows/_deploy.yml
+    with: { target: uat, run_job: false }
+    secrets: inherit
+
+  preprod:
+    needs: uat
+    uses: ./.github/workflows/_deploy.yml
+    with: { target: preprod, run_job: true }
+    secrets: inherit
+
+  prod:
+    needs: preprod
+    uses: ./.github/workflows/_deploy.yml
+    with: { target: prod, run_job: false }
+    secrets: inherit
